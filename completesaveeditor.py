@@ -79,23 +79,26 @@ def encode_file(content, decompressed_data):
         offset = 0
 
         while offset < len(decompressed_data):
-            # divide the data into chunks - probably not relevant until completesave gets huge
             chunk = decompressed_data[offset:offset + chunk_size]
             offset += chunk_size
 
-            # compress chunk
             new_block_uncompressed_size_bytes = len(chunk).to_bytes(4, 'little')
-            new_compressed_data = zlib.compress(chunk, level=-1, wbits=WBITS_VALUE)
-            adler32 = zlib.adler32(chunk)
-            adler32_bytes = adler32.to_bytes(4, 'big')
 
-            new_block_compressed_size = len(new_compressed_data) + 6
+            # To use wbits, we must create a compression object.
+            # wbits=-15 creates a raw DEFLATE stream without a zlib header or checksum.
+            compressor = zlib.compressobj(level=-1, method=zlib.DEFLATED, wbits=WBITS_VALUE)
+            
+            # Compress the data and flush the stream to ensure all data is written.
+            new_compressed_data = compressor.compress(chunk) + compressor.flush()
+            
+            # The compressed size is the length of the raw compressed data + the 2-byte header we add manually.
+            new_block_compressed_size = len(new_compressed_data) + len(ZLIB_HEADER)
             new_block_compressed_size_bytes = new_block_compressed_size.to_bytes(4, 'little')
 
             # Append the new block to the new data
-            new_zlib_data += new_block_uncompressed_size_bytes + new_block_compressed_size_bytes + ZLIB_HEADER + new_compressed_data + adler32_bytes
+            new_zlib_data += new_block_uncompressed_size_bytes + new_block_compressed_size_bytes + ZLIB_HEADER + new_compressed_data
 
-        #rebuild header components
+        # Rebuild header components
         original_filetype = content[:4]
         zero_bytes = b'\x00\x00\x00\x00'
         three_byte = b'\x03'
@@ -136,11 +139,11 @@ def decode_completesave_json(decompressed_data):
     return json_data
 
 def convert_completesave_json_to_bytes(json_data):
+    # This creates the most compact JSON string, e.g., {"key":"value"} instead of {\n   "key": "value"\n}
     bytes = json.dumps(
         json_data,
-        indent=3,
         ensure_ascii=False,
-        separators=(',', ': ')
+        separators=(',', ':') # No space after ':' for maximum compactness
     ).encode('utf-8')
     print("Modified JSON data has been re-encoded.")
 
